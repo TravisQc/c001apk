@@ -144,7 +144,11 @@ class MainActivity : FlutterFragmentActivity() {
                 }
             } else if (call.method == "getInstalledApps") {
                 Thread {
-                    result.success(getInstalledApps())
+                    try {
+                        result.success(getInstalledApps())
+                    } catch (e: RuntimeException) {
+                        result.error("app_list_failed", "读取应用列表失败，请重试", null)
+                    }
                 }.start()
             } else if (call.method == "downloadApk") {
                 val url = call.argument<String>("url")
@@ -199,6 +203,11 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     private fun downloadApk(url: String, name: String): Boolean {
+        // Let the existing browser fallback handle downloads without storage access.
+        if (SDK_INT < 29 && checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            != PackageManager.PERMISSION_GRANTED) {
+            return false
+        }
         try {
             val mimeType = MimeTypeMap.getSingleton()
                 .getMimeTypeFromExtension(MimeTypeMap.getFileExtensionFromUrl(url))
@@ -221,20 +230,27 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     private fun getInstalledApps(): List<Map<String, Any?>> {
-        var appList = packageManager.getInstalledApplications(0).filter { info ->
-            (info.flags and ApplicationInfo.FLAG_SYSTEM) != ApplicationInfo.FLAG_SYSTEM
-        }
-        return appList.map { info ->
-            val packageInfo = packageManager.getPackageInfo(info.packageName, 0)
-            mapOf(
-                "icon" to drawableToByteArray(info.loadIcon(packageManager)),
-                "appName" to packageManager.getApplicationLabel(info),
-                "packageName" to info.packageName,
-                "versionName" to packageInfo.versionName,
-                "versionCode" to getVersionCode(packageInfo).toString(),
-                "lastUpdateTime" to packageInfo.lastUpdateTime.toString(),
-            )
-        }
+        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        return packageManager.queryIntentActivities(launcher, 0)
+            .mapNotNull { it.activityInfo?.applicationInfo }
+            .filter { (it.flags and ApplicationInfo.FLAG_SYSTEM) == 0 }
+            .distinctBy { it.packageName }
+            .mapNotNull { info ->
+                val packageInfo = try {
+                    packageManager.getPackageInfo(info.packageName, 0)
+                } catch (e: PackageManager.NameNotFoundException) {
+                    // The app may have been removed since the launcher query.
+                    return@mapNotNull null
+                }
+                mapOf(
+                    "icon" to drawableToByteArray(info.loadIcon(packageManager)),
+                    "appName" to packageManager.getApplicationLabel(info).toString(),
+                    "packageName" to info.packageName,
+                    "versionName" to packageInfo.versionName,
+                    "versionCode" to getVersionCode(packageInfo).toString(),
+                    "lastUpdateTime" to packageInfo.lastUpdateTime.toString(),
+                )
+            }
     }
 
     private fun drawableToByteArray(drawable: Drawable): ByteArray {

@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:c001apk_flutter/components/expressive_loading_indicator.dart';
 import 'package:c001apk_flutter/pages/home/app/app_list_controller.dart';
 import 'package:c001apk_flutter/pages/home/app/app_list_page.dart';
+import 'package:c001apk_flutter/pages/home/app/update/app_update_page.dart';
 import 'package:c001apk_flutter/pages/home/return_top_controller.dart';
 import 'package:c001apk_flutter/utils/storage_util.dart';
 import 'package:flutter/material.dart';
@@ -16,6 +17,7 @@ import 'package:hive/hive.dart';
 void main() {
   late Directory temp;
   late Completer<List<Map<String, String>>> installedApps;
+  late int listRequests;
   setUpAll(() async {
     temp = await Directory.systemTemp.createTemp('c001apk-app-list-');
     Hive.init(temp.path);
@@ -23,9 +25,11 @@ void main() {
   });
   setUp(() {
     installedApps = Completer();
+    listRequests = 0;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(AppListController.platform, (call) async {
       expect(call.method, 'getInstalledApps');
+      listRequests++;
       return installedApps.future;
     });
     Get.put(ReturnTopController(), tag: 'home');
@@ -43,6 +47,40 @@ void main() {
   const apps = [
     {'appName': '测试应用', 'packageName': 'test.app', 'versionName': '1.0'}
   ];
+
+  Future<void> requestList(WidgetTester tester) async {
+    await tester.pump(const Duration(seconds: 1));
+    expect(listRequests, 0);
+    await tester.tap(find.text('读取应用列表'));
+    await tester.pump();
+    expect(listRequests, 1);
+  }
+
+  testWidgets(
+      'checking updates requires an explicit confirmation on each visit',
+      (tester) async {
+    installedApps.complete(apps);
+    await tester.pumpWidget(GetMaterialApp(
+      home: const AppListPage(),
+      getPages: [
+        GetPage(name: '/appUpdate', page: () => const AppUpdatePage()),
+      ],
+    ));
+    await requestList(tester);
+    await tester.runAsync(() async {});
+    await tester.pumpAndSettle();
+    for (var visit = 0; visit < 2; visit++) {
+      await tester.tap(find.byTooltip('更新'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('1 个应用的包名和版本号发送给酷安'), findsOneWidget);
+      expect(find.text('确认检查更新'), findsOneWidget);
+      expect(find.byType(ExpressiveLoadingIndicator), findsNothing);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+    }
+    expect(listRequests, 1);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets('scrolling fully hides the update action above a floating bar',
       (tester) async {
@@ -66,7 +104,7 @@ void main() {
                   viewPadding: EdgeInsets.only(bottom: 102)),
               child: AppListPage(),
             ))));
-    await tester.pump(const Duration(milliseconds: 600));
+    await requestList(tester);
     await tester.runAsync(() async {});
     await tester.pumpAndSettle();
     expect(find.byType(FloatingActionButton).hitTestable(), findsOneWidget);
@@ -99,7 +137,7 @@ void main() {
       'installed apps use expressive loading until enumeration finishes',
       (tester) async {
     await tester.pumpWidget(const GetMaterialApp(home: AppListPage()));
-    await tester.pump(const Duration(milliseconds: 600));
+    await requestList(tester);
     expect(find.byType(ExpressiveLoadingIndicator), findsOneWidget);
     installedApps.complete(apps);
     await tester.runAsync(() async {});
@@ -114,7 +152,7 @@ void main() {
       (tester) async {
     installedApps.complete(apps);
     await tester.pumpWidget(const GetMaterialApp(home: AppListPage()));
-    await tester.pump(const Duration(milliseconds: 600));
+    await requestList(tester);
     await tester.runAsync(() async {});
     await tester.pumpAndSettle();
     installedApps = Completer();

@@ -69,6 +69,12 @@ android {
         }
     }
 
+    // Keep Flutter's R8 and resource shrinking defaults explicit for release.
+    buildTypes.release {
+        minifyEnabled = true
+        shrinkResources = true
+    }
+
     buildTypes.configureEach {
         signingConfig = _hasReleaseSigning ? signingConfigs.release : null
     }

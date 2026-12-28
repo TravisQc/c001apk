@@ -31,6 +31,7 @@ class _AppListPageState extends State<AppListPage>
   StreamSubscription<int>? _returnTopSubscription;
 
   late final bool _checkUpdate = GStorage.checkUpdate;
+  bool _listRequested = false;
   AnimationController? _fabAnimationCtr;
   late bool _isFabVisible = true;
 
@@ -92,6 +93,29 @@ class _AppListPageState extends State<AppListPage>
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    if (!_listRequested) {
+      return Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('仅读取有桌面入口的非系统应用。读取时不会上传列表。',
+                  textAlign: TextAlign.center),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                icon: const Icon(Icons.apps),
+                label: const Text('读取应用列表'),
+                onPressed: () {
+                  setState(() => _listRequested = true);
+                  _appListController.onReload();
+                },
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     return _appListController.obx(
       (data) => ExpressiveRefreshIndicator(
         refreshKey: _refreshKey,

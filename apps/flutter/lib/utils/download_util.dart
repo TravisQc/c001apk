@@ -10,64 +10,42 @@ import 'package:saver_gallery/saver_gallery.dart';
 
 /// From Pilipala
 class DownloadUtils {
-  // 获取存储权限
-  static Future<bool> requestStoragePer() async {
-    await Permission.storage.request();
-    PermissionStatus status = await Permission.storage.status;
-    if (status == PermissionStatus.denied ||
-        status == PermissionStatus.permanentlyDenied) {
-      SmartDialog.show(
-        useSystem: true,
-        animationType: SmartAnimationType.centerFade_otherSlide,
-        builder: (BuildContext context) {
-          return AlertDialog(
-            title: const Text('提示'),
-            content: const Text('存储权限未授权'),
-            actions: [
-              TextButton(
-                onPressed: () async {
-                  openAppSettings();
-                },
-                child: const Text('去授权'),
-              )
-            ],
-          );
-        },
-      );
-      return false;
-    } else {
-      return true;
-    }
+  // MediaStore accepts new images without library access from Android 10.
+  static Permission? imageSavePermission({required int? androidSdk}) {
+    if (androidSdk == null) return Permission.photos;
+    return androidSdk < 29 ? Permission.storage : null;
   }
 
-  // 获取相册权限
-  static Future<bool> requestPhotoPer() async {
-    await Permission.photos.request();
-    PermissionStatus status = await Permission.photos.status;
-    if (status == PermissionStatus.denied ||
-        status == PermissionStatus.permanentlyDenied) {
-      SmartDialog.show(
-        useSystem: true,
-        animationType: SmartAnimationType.centerFade_otherSlide,
-        builder: (BuildContext context) {
-          return AlertDialog(
-            title: const Text('提示'),
-            content: const Text('相册权限未授权'),
-            actions: [
-              TextButton(
-                onPressed: () async {
-                  openAppSettings();
-                },
-                child: const Text('去授权'),
-              )
-            ],
-          );
-        },
-      );
+  static Future<bool> _requestPermission(Permission permission) async {
+    final status = await permission.request();
+    if (status.isGranted || status.isLimited) return true;
+    final label = permission == Permission.storage ? '存储' : '相册';
+    if (!status.isPermanentlyDenied) {
+      SmartDialog.showToast('未获得$label权限，未保存图片');
       return false;
-    } else {
-      return true;
     }
+    SmartDialog.show(
+      useSystem: true,
+      animationType: SmartAnimationType.centerFade_otherSlide,
+      builder: (context) => AlertDialog(
+        title: const Text('无法保存图片'),
+        content: Text('保存图片需要$label权限，可在系统设置中开启。'),
+        actions: [
+          TextButton(
+            onPressed: () => SmartDialog.dismiss(),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () {
+              SmartDialog.dismiss();
+              openAppSettings();
+            },
+            child: const Text('打开设置'),
+          ),
+        ],
+      ),
+    );
+    return false;
   }
 
   static Future<void> downloadImg(List<String> urlList) async {
@@ -76,16 +54,12 @@ class DownloadUtils {
       return;
     }
     try {
-      if (Platform.isAndroid &&
-          (await DeviceInfoPlugin().androidInfo).version.sdkInt <= 32) {
-        if (!await requestStoragePer()) {
-          return;
-        }
-      } else {
-        if (!await requestPhotoPer()) {
-          return;
-        }
-      }
+      final permission = imageSavePermission(
+        androidSdk: Platform.isAndroid
+            ? (await DeviceInfoPlugin().androidInfo).version.sdkInt
+            : null,
+      );
+      if (permission != null && !await _requestPermission(permission)) return;
       SmartDialog.showLoading(msg: '保存中');
       Dio dio = Dio();
       for (int index = 0; index < urlList.length; index++) {
@@ -96,11 +70,12 @@ class DownloadUtils {
           Uint8List.fromList(response.data),
           name: picName,
           androidRelativePath: "Pictures/c001apk",
-          androidExistNotSave: true,
+          // Avoid querying other apps' images for duplicates on modern Android.
+          androidExistNotSave: permission == Permission.storage,
         );
         if (result.errorMessage != null) {
           SmartDialog.dismiss();
-          SmartDialog.showToast('第 ${index + 1} 张图片保存失败，请检查存储权限');
+          SmartDialog.showToast('第 ${index + 1} 张图片保存失败');
         }
         if (index == urlList.length - 1) {
           SmartDialog.dismiss();
@@ -111,7 +86,7 @@ class DownloadUtils {
       }
     } catch (err) {
       SmartDialog.dismiss();
-      SmartDialog.showToast('图片保存失败，请检查网络或存储权限');
+      SmartDialog.showToast('图片保存失败，请检查网络或可用空间');
     }
   }
 }

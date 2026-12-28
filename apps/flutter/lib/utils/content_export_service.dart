@@ -260,8 +260,7 @@ class ContentExportService {
         bytes: bytes,
         lockParentWindow: Platform.isWindows);
     if (path == null) return false;
-    // file_picker 8.1.1 writes mobile bytes itself; its desktop saver only
-    // returns the chosen path. Keep this aligned with the locked dependency.
+    // file_picker writes mobile bytes itself. Desktop returns the chosen path.
     if (!(Platform.isAndroid || Platform.isIOS)) {
       await File(path).writeAsBytes(bytes, flush: true);
     }

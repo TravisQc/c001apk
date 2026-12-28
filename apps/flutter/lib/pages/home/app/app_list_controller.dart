@@ -7,14 +7,10 @@ class AppListController extends GetxController with StateMixin<List<AppInfo>> {
   static const platform = MethodChannel('samples.flutter.dev/channel');
 
   Future<void> onReload([bool isRefresh = false]) async {
+    if (isClosed) return;
     if (!isRefresh) {
       change(null, status: RxStatus.loading());
     }
-    await _getInstalledApps();
-  }
-
-  Future<void> _getInstalledApps() async {
-    if (isClosed) return;
     try {
       List<dynamic> installedApps =
           await platform.invokeMethod('getInstalledApps');
@@ -30,12 +26,5 @@ class AppListController extends GetxController with StateMixin<List<AppInfo>> {
       change(null, status: RxStatus.error(e.message));
       return;
     }
-  }
-
-  @override
-  void onInit() async {
-    super.onInit();
-    await Future.delayed(const Duration(milliseconds: 500));
-    _getInstalledApps();
   }
 }

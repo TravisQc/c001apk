@@ -28,10 +28,10 @@ class _AppUpdatePageState extends State<AppUpdatePage> {
   late List<String> _packageNames;
   late List<String> _versionNames;
   late List<String> _versionCodes;
-  late String _pkgs;
+  String? _pkgs;
 
   final AppListController _appListController = Get.find<AppListController>();
-  LoadingState? _loadingState = LoadingState.loading();
+  LoadingState? _loadingState;
   int? _length;
 
   @override
@@ -47,22 +47,22 @@ class _AppUpdatePageState extends State<AppUpdatePage> {
     _versionCodes =
         _appListController.state?.map((info) => info.versionCode).toList() ??
             [];
-    List<String> values =
-        _versionCodes.map((version) => '0,$version,0').toList();
-    Map<String, String> pkgsMap = Map.fromIterables(_packageNames, values);
-    _pkgs = TokenUtils.getBase64(jsonEncode(pkgsMap));
+  }
+
+  void _confirmUpdateCheck() {
+    final versions = _versionCodes.map((version) => '0,$version,0');
+    final packages = Map<String, String>.fromIterables(_packageNames, versions);
+    _pkgs = TokenUtils.getBase64(jsonEncode(packages));
+    setState(() => _loadingState = LoadingState.loading());
     _getData();
   }
 
-  @override
-  void dispose() {
-    _loadingState = null;
-    super.dispose();
-  }
-
   Future<void> _getData() async {
+    final packages = _pkgs;
+    if (packages == null) return;
     try {
-      Response response = await NetworkRepo.getAppsUpdate(_pkgs);
+      Response response = await NetworkRepo.getAppsUpdate(packages);
+      if (!mounted) return;
       if (response.statusCode == HttpStatus.ok) {
         CheckUpdate responseData = CheckUpdate.fromJson(response.data);
         if (!responseData.message.isNullOrEmpty) {
@@ -83,6 +83,7 @@ class _AppUpdatePageState extends State<AppUpdatePage> {
             LoadingState.error(ApiFailure.http(response.statusCode).message));
       }
     } catch (e) {
+      if (!mounted) return;
       setState(() =>
           _loadingState = LoadingState.error(ApiFailure.fromError(e).message));
     }
@@ -90,6 +91,23 @@ class _AppUpdatePageState extends State<AppUpdatePage> {
 
   Widget _buildBody() {
     switch (_loadingState) {
+      case null:
+        return SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('检查更新会将列表中 ${_packageNames.length} 个应用的包名和版本号发送给酷安。',
+                  textAlign: TextAlign.center),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                icon: const Icon(Icons.update),
+                label: const Text('确认检查更新'),
+                onPressed: _confirmUpdateCheck,
+              ),
+            ],
+          ),
+        );
       case Empty():
         return GestureDetector(
           onTap: () {
